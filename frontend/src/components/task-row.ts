@@ -9,12 +9,19 @@ import { cn } from "@/lib/utils";
 
 export const rowPadding = "py-row-y pr-row-r pl-row-l";
 
+/** Left inset for the All tasks column on phones. Its rows lead with the
+ *  checkbox, not the narrow drag handle, so the phone inset of `pl-row-l`
+ *  leaves the box tight against the frame. This matches the row's phone gap,
+ *  so the checkbox has the same space on both sides. */
+export const backlogInset = "phone:pl-2";
+
 /** The row itself. `cols` is its phone grid template. */
 export function taskRowClass(cols: "backlog" | "today", className?: string) {
   return cn(
     "flex items-center gap-2.5 phone:grid phone:gap-x-2 phone:gap-y-0",
     cols === "today" ? "phone:grid-cols-[auto_auto_1fr_auto]" : "phone:grid-cols-[auto_1fr_auto]",
     rowPadding,
+    cols === "backlog" && backlogInset,
     className
   );
 }

@@ -24,6 +24,7 @@ import { TaskRowsSkeleton } from "@/components/skeletons";
 import { TaskDrawer, revalidateAll } from "@/components/task-drawer";
 import { TodayBoards } from "@/components/today-list";
 import {
+  backlogInset,
   rowMetaClass,
   rowSubline,
   rowTextClass,
@@ -403,7 +404,7 @@ function Dashboard() {
 
             {recentDone.length > 0 ? (
               <>
-                <h6 className="m-0 pt-[22px] pr-row-r pb-1.5 pl-row-l text-[11px] text-muted">
+                <h6 className={cn("m-0 pt-[22px] pr-row-r pb-1.5 pl-row-l text-[11px] text-muted", backlogInset)}>
                   Recently completed
                 </h6>
                 {recentDone.map((t, i) => (
@@ -411,7 +412,8 @@ function Dashboard() {
                     key={t.id}
                     onClick={() => setSelectedId(t.id)}
                     className={cn(
-                      "flex cursor-pointer items-center gap-2.5 py-2 pr-row-r pl-row-l opacity-75 hover:bg-neutral-100",
+                      "flex cursor-pointer items-center gap-2.5 py-2 pr-row-r pl-row-l opacity-75 hover:bg-neutral-100 phone:gap-2",
+                      backlogInset,
                       i !== recentDone.length - 1 && "border-b border-divider-soft"
                     )}
                   >

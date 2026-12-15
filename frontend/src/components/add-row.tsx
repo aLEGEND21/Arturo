@@ -15,6 +15,7 @@ import {
 import { cn } from "@/lib/utils";
 import { CalendarIcon, PlusIcon } from "./industry";
 import { revalidateAll } from "./task-drawer";
+import { backlogInset } from "./task-row";
 
 /* Bare input styled to read as a task row, not a form control. Line height
    is inherited to match the collapsed row's text line, so opening the row
@@ -169,7 +170,7 @@ export function BacklogAddRow() {
 
   if (!open) {
     return (
-      <div className={addRowCollapsed} onClick={() => setOpen(true)}>
+      <div className={cn(addRowCollapsed, backlogInset)} onClick={() => setOpen(true)}>
         <PlusIcon />
         <span className="text-[14px]">Add a task…</span>
       </div>
@@ -178,7 +179,7 @@ export function BacklogAddRow() {
 
   return (
     <div
-      className={addRowOpen}
+      className={cn(addRowOpen, backlogInset)}
       onBlur={async (e) => {
         // Save-and-close only when focus leaves the whole row, so the
         // calendar chip can be used without committing the task early.
