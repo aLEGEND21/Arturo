@@ -18,6 +18,11 @@
    touch devices. */
 @custom-variant hover (&:hover);
 
+/* Dark mode follows `data-theme` on <html>, not the media query: the inline
+   script in layout.tsx sets it before first paint from the saved choice, or
+   from the system setting when nothing is saved (see lib/theme.ts). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 /* `static` emits every token as a CSS variable even when no utility uses it,
    so SVG attributes and dnd-kit inline styles can still reference them. */
 @theme static {
@@ -72,10 +77,22 @@
   --color-effort-medium: #d09c3e;
   --color-effort-long: #bf5f50;
 
+  /* The recurring heatmap's tiles below "done" (which is plain accent).
+     Their own tokens, not steps of the scales: the grid is a lightness ramp
+     from absent to done, and the flipped dark scales would run part of it
+     backwards. */
+  --color-heat-absent: var(--color-neutral-300);
+  --color-heat-idle: var(--color-neutral-200);
+  --color-heat-partial: var(--color-accent-400);
+
   --font-heading: var(--font-barlow-condensed), "Barlow Condensed", system-ui, sans-serif;
   --font-body: var(--font-barlow), "Barlow", system-ui, sans-serif;
 
-  --shadow-lg: 0 12px 32px color-mix(in srgb, #2b2b2d 22%, transparent);
+  /* The shadow's color is its own token because Tailwind copies the shadow
+     value into the `shadow-lg` utility: overriding `--shadow-lg` for dark
+     mode would change nothing, overriding the color it points at does. */
+  --color-shadow: color-mix(in srgb, #2b2b2d 22%, transparent);
+  --shadow-lg: 0 12px 32px var(--color-shadow);
 
   /* Page gutter and task-row padding (`px-page`, `py-row-y`, `pl-row-l`,
      ...). Both tighten on phones, see the base layer, so more of each row is
@@ -96,11 +113,54 @@
 }
 
 @layer base {
-  :root {
-    /* sonner toast surfaces */
-    --normal-bg: #ffffff;
-    --normal-text: var(--color-ink);
-    --normal-border: var(--color-divider);
+  /* Dark mode re-points the theme tokens, so every utility built on them
+     follows without a `dark:` class. Tokens derived from ink or accent with
+     color-mix (muted, hover, divider-soft, ...) recompute on their own.
+     Both numbered scales are flipped: 100 stays the step nearest the canvas
+     and 900 the one nearest the ink, so pairs like `bg-accent-100
+     text-accent-800` keep their contrast. */
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+
+    --color-canvas: #1e1f22;
+    --color-surface: #27282b;
+    --color-ink: #e4e4e7;
+    --color-accent: #7fa6cc;
+    --color-divider: color-mix(in srgb, var(--color-ink) 18%, transparent);
+
+    --color-neutral-100: #252629;
+    --color-neutral-200: #2f3033;
+    --color-neutral-300: #3d3e41;
+    --color-neutral-400: #545558;
+    --color-neutral-500: #77787b;
+    --color-neutral-600: #909194;
+    --color-neutral-700: #ababae;
+    --color-neutral-800: #c9c9cc;
+    --color-neutral-900: #e4e4e7;
+
+    --color-accent-100: #202c3a;
+    --color-accent-200: #25374c;
+    --color-accent-300: #2c455d;
+    --color-accent-400: #416180;
+    --color-accent-500: #597ea3;
+    --color-accent-600: #749dc4;
+    --color-accent-700: #94bce3;
+    --color-accent-800: #b5d9fd;
+    --color-accent-900: #d6ebff;
+
+    /* The light scrim and shadow are mixed from near-black literals; on a
+       dark canvas they need to be darker than the page to read at all. */
+    --color-scrim: color-mix(in srgb, #000000 55%, transparent);
+    --color-shadow: color-mix(in srgb, #000000 60%, transparent);
+
+    /* On a dark canvas brighter reads as fuller, so the ramp climbs from a
+       recessed cell (days before the task existed) to the bright accent. */
+    --color-heat-absent: #17181a;
+    --color-heat-idle: #393a3e;
+    --color-heat-partial: #4b6f93;
+
+    --color-danger: #f0a097;
+    --color-danger-bg: #3f1d19;
   }
   @variant phone {
     :root {
@@ -131,4 +191,14 @@
   :focus { outline: none; }
   :focus-visible { @apply outline-2 outline-offset-2 outline-accent; }
   ::selection { @apply bg-selection; }
+}
+
+/* sonner toast surfaces in dark mode (light keeps sonner's own white).
+   Unlayered and more specific than sonner's
+   `[data-sonner-toaster][data-sonner-theme]` rule, which sets these
+   variables on the toaster itself and is injected at runtime. */
+:root[data-theme="dark"] [data-sonner-toaster][data-sonner-theme] {
+  --normal-bg: var(--color-surface);
+  --normal-text: var(--color-ink);
+  --normal-border: var(--color-divider);
 }

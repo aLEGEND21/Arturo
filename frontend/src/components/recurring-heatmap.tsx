@@ -26,11 +26,12 @@ const TIP_FLIP_COLS = 10;
 /* Stepped in lightness so the states also read without color. Days before
    the task existed are a darker grey than days it wasn't started: they are
    left out of the completion figures, and the grid has to show which days
-   those figures count. */
+   those figures count. The heat tokens carry separate dark-mode values
+   (globals.css) that keep that order. */
 const tileClass: Record<HeatmapStatus, string> = {
-  absent: "bg-neutral-300",
-  not_started: "bg-neutral-200",
-  in_progress: "bg-accent-400",
+  absent: "bg-heat-absent",
+  not_started: "bg-heat-idle",
+  in_progress: "bg-heat-partial",
   done: "bg-accent",
 };
 

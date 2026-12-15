@@ -7,9 +7,11 @@ import { API_BASE, Me, api, fetcher } from "@/lib/api";
 import { buttonClass } from "@/lib/ui";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "./industry";
+import { ThemeToggle } from "./theme-toggle";
 
 // Tighter than a standalone button: the nav is a compact strip. Labels stay
-// visible on phones too; an icon alone doesn't say what the button does.
+// visible on phones too; an icon alone doesn't say what the button does
+// (the theme toggle is the exception: a sun or moon is self-explanatory).
 const navButton = "py-[5.1px] px-[10.2px] phone:px-[6.8px]";
 
 export function Nav() {
@@ -68,6 +70,7 @@ export function Nav() {
           </svg>
           <span>Export</span>
         </a>
+        <ThemeToggle />
         {me ? (
           <button
             type="button"

@@ -350,6 +350,14 @@ rollback compatibility.
   `ink`, `accent(-100..900)`, `neutral-100..900`, `muted`, `faint`, `label`,
   `divider(-soft/-strong)`, `hover`, `press`, `danger(-bg)`,
   `effort-short/medium/long`, and so on. `bg-blue-500` doesn't exist.
+- **Dark mode** is `data-theme="dark"` on `<html>`. `globals.css` re-points
+  the same tokens under `:root[data-theme="dark"]` (both numbered scales are
+  flipped, so 100 is always nearest the canvas), so components need no
+  `dark:` classes; add a color as a token with a dark value, never a literal.
+  `lib/theme.ts` holds the logic: the nav toggle saves the choice in
+  localStorage (`arturo-theme`), the system setting is the fallback, and an
+  inline script in `layout.tsx` sets the attribute before first paint
+  (`themeScript` mirrors `resolveTheme`; change both together).
 - Spacing tokens: `px-page`, `py-row-y`, `pl-row-l`, `pr-row-r`, `p-row-x`.
   They tighten on phones.
 - **Breakpoint: `phone:`** = `max-width: 768px` (768 inclusive). It's

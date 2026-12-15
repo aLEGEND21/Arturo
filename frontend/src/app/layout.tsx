@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Barlow, Barlow_Condensed } from "next/font/google";
 import { Toaster } from "sonner";
 import { Nav } from "@/components/nav";
+import { ThemeSync } from "@/components/theme-toggle";
+import { THEME_COLOR, themeScript } from "@/lib/theme";
 import "./globals.css";
 
 const barlow = Barlow({
@@ -34,7 +36,12 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#f2f2f3",
+  // These follow the system setting. A saved choice that differs from it is
+  // applied to both tags by applyTheme() once the page is running.
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: THEME_COLOR.light },
+    { media: "(prefers-color-scheme: dark)", color: THEME_COLOR.dark },
+  ],
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -42,8 +49,16 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="en"
       className={`${barlow.variable} ${barlowCondensed.variable} h-full`}
+      // The inline script below adds data-theme before React hydrates.
+      suppressHydrationWarning
     >
+      <head>
+        {/* Runs while the HTML is parsed, so the page never paints in the
+            wrong theme. See lib/theme.ts. */}
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
       <body className="flex min-h-full flex-col">
+        <ThemeSync />
         <Nav />
         <main className="mx-auto w-full max-w-[1280px] flex-1">{children}</main>
         <Toaster position="bottom-right" toastOptions={{ style: { borderRadius: 0 } }} />
