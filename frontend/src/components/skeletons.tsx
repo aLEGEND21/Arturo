@@ -4,9 +4,10 @@
 import { cn } from "@/lib/utils";
 import { Skeleton } from "./industry";
 import {
+  handleSlot,
+  historyRowClass,
   recurringRowClass,
   rowMetaClass,
-  rowPadding,
   rowTextClass,
   spanBothLines,
   taskRowClass,
@@ -48,7 +49,7 @@ function TaskRowSkeleton({
         grid
           ? taskRowClass(kind, divider)
           : cn(
-              kind === "recurring" ? recurringRowClass : cn("flex items-center gap-2.5", rowPadding),
+              kind === "recurring" ? recurringRowClass : historyRowClass,
               divider
             )
       }
@@ -56,7 +57,7 @@ function TaskRowSkeleton({
       {/* The drag handle's slot, left empty so the titles start where the
           real ones will. */}
       {kind === "today" || kind === "recurring" ? (
-        <span className={cn("w-3.5 flex-none", grid && spanBothLines)} />
+        <span className={cn("w-3.5 flex-none", handleSlot, grid && spanBothLines)} />
       ) : null}
       <Skeleton className={cn("size-[18px] flex-none", grid && spanBothLines)} />
       <div className={grid ? rowTextClass(col) : "min-w-0 flex-1"}>

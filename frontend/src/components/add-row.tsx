@@ -15,7 +15,7 @@ import {
 import { cn } from "@/lib/utils";
 import { CalendarIcon, PlusIcon } from "./industry";
 import { revalidateAll } from "./task-drawer";
-import { backlogInset } from "./task-row";
+import { checkboxInset, checkboxSlot, handleSlot, rowGap } from "./task-row";
 
 /* Bare input styled to read as a task row, not a form control. Line height
    is inherited to match the collapsed row's text line, so opening the row
@@ -24,9 +24,14 @@ const bareInput =
   "min-w-0 flex-1 border-none bg-transparent p-0 text-[14px] leading-[inherit] font-medium text-ink caret-accent outline-none phone:text-[16px]";
 
 /* Row shell shared by the collapsed and open states. */
-const addRow = "flex items-center gap-2.5 border-b border-divider py-row-y pr-row-r pl-row-l";
+const addRow = cn("flex items-center border-b border-divider py-row-y pr-row-r pl-row-l", rowGap);
 const addRowCollapsed = cn(addRow, "cursor-text text-neutral-500 hover:bg-accent-100");
 const addRowOpen = cn(addRow, "bg-accent-100");
+
+/* The today add-row has no icon of its own: the dashed checkbox and the
+   "Add a task…" text already say what it is. This empty slot the width of
+   the drag handle keeps that checkbox in the column of the ones below. */
+const handleSpacer = <span aria-hidden="true" className={cn("w-3.5 flex-none", handleSlot)} />;
 
 /* Placeholder checkbox for the today add-row. Drawn as SVG because iOS
    Safari's dashed-border renderer drops the short left/right edges of an
@@ -106,7 +111,7 @@ export function TodayAddRow() {
   if (!row.open) {
     return (
       <div className={addRowCollapsed} onClick={() => row.setOpen(true)}>
-        <PlusIcon />
+        {handleSpacer}
         <DashedSquare color="var(--color-divider)" />
         <span className="text-[14px]">Add a task…</span>
       </div>
@@ -115,7 +120,7 @@ export function TodayAddRow() {
 
   return (
     <div className={addRowOpen}>
-      <PlusIcon stroke="var(--color-accent-700)" />
+      {handleSpacer}
       <DashedSquare color="var(--color-accent-400)" />
       <input
         autoFocus
@@ -170,8 +175,10 @@ export function BacklogAddRow() {
 
   if (!open) {
     return (
-      <div className={cn(addRowCollapsed, backlogInset)} onClick={() => setOpen(true)}>
-        <PlusIcon />
+      <div className={cn(addRowCollapsed, checkboxInset)} onClick={() => setOpen(true)}>
+        <span className={checkboxSlot}>
+          <PlusIcon />
+        </span>
         <span className="text-[14px]">Add a task…</span>
       </div>
     );
@@ -179,7 +186,7 @@ export function BacklogAddRow() {
 
   return (
     <div
-      className={cn(addRowOpen, backlogInset)}
+      className={cn(addRowOpen, checkboxInset)}
       onBlur={async (e) => {
         // Save-and-close only when focus leaves the whole row, so the
         // calendar chip can be used without committing the task early.
@@ -189,7 +196,9 @@ export function BacklogAddRow() {
         if (ok || !title.trim()) close();
       }}
     >
-      <PlusIcon stroke="var(--color-accent-700)" />
+      <span className={checkboxSlot}>
+        <PlusIcon stroke="var(--color-accent-700)" />
+      </span>
       <input
         autoFocus
         placeholder="Task title"

@@ -4,7 +4,7 @@ import { HistoryTask, fmtTime } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Blueprint, Square } from "./industry";
 import { Linkified } from "./linkified";
-import { rowPadding, rowSubline, rowTitle } from "./task-row";
+import { historyRowClass, rowSubline, rowTitle } from "./task-row";
 
 function statusLabel(t: HistoryTask): { text: string; tone: "muted" | "accent" } {
   switch (t.status) {
@@ -21,7 +21,7 @@ function HistoryRow({ task, isLast }: { task: HistoryTask; isLast: boolean }) {
   const done = task.status === "done";
   const label = statusLabel(task);
   return (
-    <div className={cn("flex items-center gap-2.5", rowPadding, !isLast && "border-b border-divider")}>
+    <div className={cn(historyRowClass, !isLast && "border-b border-divider")}>
       <Square checked={done} />
       <div className="min-w-0 flex-1">
         <div

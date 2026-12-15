@@ -9,11 +9,17 @@ import { cn } from "@/lib/utils";
 
 export const rowPadding = "py-row-y pr-row-r pl-row-l";
 
-/** Left inset for the All tasks column on phones. Its rows lead with the
- *  checkbox, not the narrow drag handle, so the phone inset of `pl-row-l`
- *  leaves the box tight against the frame. This matches the row's phone gap,
+/** The space between a row's cells. Every kind of row (task, add, recurring,
+ *  history) uses this one value, so the handles, checkboxes and titles of
+ *  neighbouring rows sit in the same columns; it tightens on phones. The
+ *  two-line phone grid in `taskRowClass` sets the same 8px as `gap-x-2`. */
+export const rowGap = "gap-2.5 phone:gap-2";
+
+/** Left inset on phones for rows that lead with the checkbox (All tasks,
+ *  past days) and not the narrow drag handle: the phone inset of `pl-row-l`
+ *  leaves the box tight against the frame. This matches the phone `rowGap`,
  *  so the checkbox has the same space on both sides. */
-export const backlogInset = "phone:pl-2";
+export const checkboxInset = "phone:pl-2";
 
 /** The row itself. `cols` is its phone grid template. */
 export function taskRowClass(cols: "backlog" | "today", className?: string) {
@@ -21,15 +27,34 @@ export function taskRowClass(cols: "backlog" | "today", className?: string) {
     "flex items-center gap-2.5 phone:grid phone:gap-x-2 phone:gap-y-0",
     cols === "today" ? "phone:grid-cols-[auto_auto_1fr_auto]" : "phone:grid-cols-[auto_1fr_auto]",
     rowPadding,
-    cols === "backlog" && backlogInset,
+    cols === "backlog" && checkboxInset,
     className
   );
 }
 
 /** Recurring rows stay on one line at every width. The streak tag is taller
  *  than the title line, so a pixel less padding keeps the row height. */
-export const recurringRowClass =
-  "flex items-center gap-2.5 py-[calc(var(--spacing-row-y)_-_1px)] pr-row-r pl-row-l";
+export const recurringRowClass = cn(
+  "flex items-center py-[calc(var(--spacing-row-y)_-_1px)] pr-row-r pl-row-l",
+  rowGap
+);
+
+/** A past day's rows: read-only, one line, checkbox first. */
+export const historyRowClass = cn("flex items-center", rowGap, rowPadding, checkboxInset);
+
+/** Margins for whatever stands in the drag handle's column (the handle, its
+ *  spacer on done rows and in the today add row). The handle is a 14px
+ *  target, but the dots drawn in it are under 6px wide, with 4px of empty
+ *  slot on each side. Uncorrected, the checkbox looks further from the dots
+ *  than from the title. Pulling the right edge in by that 4px makes the gap
+ *  the eye sees equal to `rowGap`; phones also take 2px off the left, so the
+ *  dots sit as far from the frame as from the checkbox. */
+export const handleSlot = "-mr-1 phone:-ml-0.5";
+
+/** A slot the width of the checkbox, for an icon that stands in the
+ *  checkbox's column (the All tasks add row's plus), so the text after it
+ *  starts where the titles do. */
+export const checkboxSlot = "grid w-[18px] flex-none place-items-center";
 
 /** Leading controls (handle, checkbox): span both lines on phones. */
 export const spanBothLines = "phone:row-[1/span_2]";

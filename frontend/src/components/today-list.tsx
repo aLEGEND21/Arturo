@@ -28,6 +28,7 @@ import { Blueprint, ClockIcon, DragDots, FlameIcon, OverdueTag, Square, Tag } fr
 import { Linkified } from "./linkified";
 import { TaskRowsSkeleton } from "./skeletons";
 import {
+  handleSlot,
   recurringRowClass,
   rowMetaClass,
   rowSubline,
@@ -62,7 +63,7 @@ function DragHandle({ className, ...props }: React.HTMLAttributes<HTMLButtonElem
       {...props}
       aria-label="Reorder"
       onClick={(e) => e.stopPropagation()}
-      className={cn("grid cursor-grab touch-none border-none bg-transparent p-0", className)}
+      className={cn("grid cursor-grab touch-none border-none bg-transparent p-0", handleSlot, className)}
     >
       <DragDots />
     </button>
@@ -100,9 +101,9 @@ export function TodayRow({
       {dragHandleProps ? (
         <DragHandle {...dragHandleProps} className={spanBothLines} />
       ) : done ? (
-        <span aria-hidden="true" className={cn("w-3.5 flex-none", spanBothLines)} />
+        <span aria-hidden="true" className={cn("w-3.5 flex-none", handleSlot, spanBothLines)} />
       ) : (
-        <DragDots className={spanBothLines} />
+        <DragDots className={cn(handleSlot, spanBothLines)} />
       )}
       <Square checked={done} onToggle={() => onToggleDone(task)} className={spanBothLines} />
       <div className={rowTextClass(3)}>
@@ -137,7 +138,10 @@ export function TodayRow({
           <span
             className={cn(
               "text-[12px] whitespace-nowrap",
-              task.deadline && soon ? "font-medium text-accent-700" : "text-muted"
+              task.deadline && soon ? "font-medium text-accent-700" : "text-muted",
+              // On phones the date has its own line under the title; a lone
+              // dash there is an empty line.
+              !task.deadline && "phone:hidden"
             )}
           >
             {fmtDue(task.deadline) ?? "—"}
@@ -172,7 +176,7 @@ function RecurringRow({
         !isLast && "border-b border-divider"
       )}
     >
-      {dragHandleProps ? <DragHandle {...dragHandleProps} /> : <DragDots />}
+      {dragHandleProps ? <DragHandle {...dragHandleProps} /> : <DragDots className={handleSlot} />}
       <Square checked={done} onToggle={() => onToggleDone(task)} />
       <div className="min-w-0 flex-1">
         <div className={cn(rowTitle, done && "text-neutral-500 line-through")}>{task.title}</div>
