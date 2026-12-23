@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from starlette.routing import Route
 
 from app import mcp_server
+from app.auth import APP_URL
 from app.clock import logical_day_start, logical_today
 
 
@@ -103,7 +104,11 @@ def test_handshake_and_tool_list(http, alice):
     init = rpc(http, key, "initialize", {
         "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"},
     })
-    assert init.json()["result"]["serverInfo"]["name"] == "Arturo"
+    info = init.json()["result"]["serverInfo"]
+    assert info["name"] == "Arturo"
+    assert info["icons"] == [
+        {"src": f"{APP_URL}/icons/icon-512.png", "mimeType": "image/png", "sizes": ["512x512"]}
+    ]
     tools = {t["name"]: t for t in rpc(http, key, "tools/list").json()["result"]["tools"]}
     assert set(tools) == {"get_today", "list_tasks", "get_past_day", "create_task", "update_task", "reorder_today", "drop_task"}
     assert tools["get_today"]["annotations"]["readOnlyHint"] is True
