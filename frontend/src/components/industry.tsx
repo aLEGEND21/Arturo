@@ -350,3 +350,21 @@ export const BellOffIcon = () => (
     <line x1="2" y1="2" x2="22" y2="22" />
   </svg>
 );
+
+export const ServerIcon = () => (
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    strokeLinecap="round"
+    aria-hidden="true"
+  >
+    <rect x="3" y="4" width="18" height="7" />
+    <rect x="3" y="13" width="18" height="7" />
+    <line x1="7" y1="7.5" x2="7.01" y2="7.5" />
+    <line x1="7" y1="16.5" x2="7.01" y2="16.5" />
+  </svg>
+);

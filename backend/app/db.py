@@ -218,6 +218,18 @@ FROM users u, settings s
 WHERE u.discord_id = '{OWNER_DISCORD_ID}' AND s.id = 1;
 """
 
+# Migration 4: one MCP key per user (app/mcp_server.py). Like sessions, only
+# the hash is stored; `hint` is the key's last four characters, so the
+# dashboard can say which key is live. Regenerating overwrites the row.
+MCP_KEYS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS mcp_keys (
+  user_id     INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  key_hash    TEXT NOT NULL UNIQUE,
+  hint        TEXT NOT NULL,
+  created_at  TEXT NOT NULL
+);
+"""
+
 # Ordered (version, script). Each script runs with its version stamp inside
 # one transaction, so a crash mid-migration leaves the file at the previous
 # version and the migration re-runs on the next boot.
@@ -225,6 +237,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (1, SCHEMA),
     (2, AUTH_SCHEMA),
     (3, MULTI_USER_SCHEMA),
+    (4, MCP_KEYS_SCHEMA),
 ]
 
 

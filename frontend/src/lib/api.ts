@@ -226,6 +226,15 @@ export interface Me {
   avatar_url: string | null;
 }
 
+/** The user's MCP key as the server can still describe it, from
+ *  GET /api/mcp-key (null without one). The key itself is only in the POST
+ *  response that creates it. */
+export interface McpKeyInfo {
+  /** The key's last four characters. */
+  hint: string;
+  created_at: string;
+}
+
 // A 401 means the session cookie is missing or expired (backend auth.py).
 // Send the browser to the login page instead of surfacing it as an API
 // error, unless that is already where we are.

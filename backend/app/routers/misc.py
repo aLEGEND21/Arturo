@@ -4,7 +4,6 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import Response
 
 from ..clock import logical_date, logical_day_start, logical_today
 from ..auth import CurrentUser
@@ -17,6 +16,7 @@ from ..db import (
     now_iso,
     require_room,
 )
+from ..mcp_keys import generate_key, key_info
 from ..schemas import (
     BoardCreate,
     ContextNoteCreate,
@@ -24,7 +24,7 @@ from ..schemas import (
     RuleUpdate,
     SettingsUpdate,
 )
-from .tasks import TASK_SELECT, fetch_task, row_to_task
+from .tasks import fetch_task
 
 router = APIRouter(prefix="/api", tags=["misc"])
 
@@ -283,48 +283,18 @@ def day_history(day: str, user: CurrentUser, conn: sqlite3.Connection = Depends(
     return {"date": day, "tasks": out}
 
 
-# --- export ---
+# --- MCP key ---
 
-@router.get("/export")
-def export_tasks(user: CurrentUser, conn: sqlite3.Connection = Depends(db_dep)):
-    """The today list plus every task ever created, as one JSON download.
+@router.get("/mcp-key")
+def get_mcp_key(user: CurrentUser, conn: sqlite3.Connection = Depends(db_dep)):
+    """When the caller's key was made and its last four characters, or null
+    if they have none. The key itself can't be shown again."""
+    return key_info(conn, user["id"])
 
-    The all-tasks list is deliberately unfiltered: the backlog view hides
-    done and dropped rows, so reusing it would drop exactly the history
-    this export exists to keep. Every row already carries state and
-    completed_at, so what got finished is on the task itself and the
-    per-task event log stays out of the file.
-    """
-    tz_name = app_timezone(conn)
-    uid = user["id"]
-    today = [
-        row_to_task(r)
-        for r in conn.execute(
-            f"{TASK_SELECT} WHERE t.user_id = ? AND t.today_flag = 1 AND t.state != 'dropped'"
-            " ORDER BY t.position ASC, t.id ASC",
-            (uid,),
-        ).fetchall()
-    ]
-    tasks = [
-        row_to_task(r)
-        for r in conn.execute(f"{TASK_SELECT} WHERE t.user_id = ? ORDER BY t.id ASC", (uid,)).fetchall()
-    ]
-    # Logical day (clock.py), so an export pulled at 2am is filed under the
-    # day it belongs to rather than the calendar date that just started.
-    filename = f"arturo-export-{logical_today(ZoneInfo(tz_name)).isoformat()}.json"
-    payload = {
-        "exported_at": now_iso(),
-        "timezone": tz_name,
-        "today": today,
-        "tasks": tasks,
-    }
-    # Pretty-printed to be read, not just parsed. The shape is a fixed three
-    # levels — root, list, flat task — so indent=4 stays legible; it is the
-    # deeper structures that need to drop to 2 to avoid marching off the
-    # right edge. ensure_ascii=False keeps non-ASCII titles readable rather
-    # than escaping them to \uXXXX.
-    return Response(
-        json.dumps(payload, indent=4, ensure_ascii=False),
-        media_type="application/json",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+
+@router.post("/mcp-key", status_code=201)
+def regenerate_mcp_key(user: CurrentUser, conn: sqlite3.Connection = Depends(db_dep)):
+    """Create the caller's key, or replace it. The only response that ever
+    contains the key."""
+    key = generate_key(conn, user["id"])
+    return {"key": key, **key_info(conn, user["id"])}

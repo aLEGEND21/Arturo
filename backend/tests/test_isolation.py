@@ -189,7 +189,7 @@ def test_timezone_is_shared_and_not_user_writable(alice, bob):
     assert bob.get("/api/settings").json()["timezone"] == "America/New_York"
 
 
-# --- history and export ---
+# --- history ---
 
 def _move_events_to_yesterday(db, task_id):
     tz = ZoneInfo("America/New_York")
@@ -208,16 +208,6 @@ def test_history_is_private(alice, bob, db):
     alice_hist = alice.get(f"/api/history/{day}").json()["tasks"]
     assert [(t["title"], t["status"]) for t in alice_hist] == [("alice did this", "done")]
     assert bob.get(f"/api/history/{day}").json()["tasks"] == []
-
-
-def test_export_is_private(alice, bob):
-    make_task(alice, title="alice today", today=True)
-    make_task(bob, title="bob backlog")
-    exp = bob.get("/api/export")
-    assert exp.status_code == 200
-    data = exp.json()
-    assert [t["title"] for t in data["tasks"]] == ["bob backlog"]
-    assert data["today"] == []
 
 
 # --- admin-only jobs ---
@@ -254,7 +244,7 @@ def test_every_data_route_requires_a_session(anon):
         ("get", "/api/rules"), ("post", "/api/rules"), ("patch", "/api/rules/1"), ("delete", "/api/rules/1"),
         ("get", "/api/context-notes"), ("post", "/api/context-notes"), ("delete", "/api/context-notes/1"),
         ("get", "/api/settings"), ("patch", "/api/settings"),
-        ("get", "/api/history/2026-01-01"), ("get", "/api/export"),
+        ("get", "/api/history/2026-01-01"), ("get", "/api/mcp-key"), ("post", "/api/mcp-key"),
         ("post", "/api/jobs/rollover"), ("post", "/api/jobs/sweep"), ("post", "/api/jobs/backup"),
         ("get", "/api/auth/me"),
     ]

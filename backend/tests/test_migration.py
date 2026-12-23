@@ -56,7 +56,7 @@ def test_backfills_everything_to_existing_owner_row():
     build_v2_database(with_owner_row=True)
     init_db()
     owner, counts, version, events, settings = owner_and_counts()
-    assert version == 3
+    assert version == 4
     assert owner[1] == ".alegend"  # the existing row was reused, not replaced
     assert counts == {
         "tasks": [(owner[0], 3)], "rules": [(owner[0], 1)], "boards": [(owner[0], 1)],
@@ -80,7 +80,7 @@ def test_migrates_databases_from_before_sign_in(version):
     build_v2_database(with_owner_row=False, version=version)
     init_db()
     owner, counts, final_version, events, settings = owner_and_counts()
-    assert final_version == 3
+    assert final_version == 4
     assert counts["tasks"] == [(owner[0], 3)]
     assert events == 3
     assert settings == [(owner[0], "06:30")]
@@ -89,7 +89,7 @@ def test_migrates_databases_from_before_sign_in(version):
 def test_takes_a_snapshot_before_migrating():
     build_v2_database(with_owner_row=True)
     init_db()
-    snaps = list((DB_PATH.parent / "backups").glob("arturo-pre-migration-v2-to-v3-*.db"))
+    snaps = list((DB_PATH.parent / "backups").glob("arturo-pre-migration-v2-to-v4-*.db"))
     assert len(snaps) == 1
     snap = sqlite3.connect(snaps[0])
     assert snap.execute("PRAGMA user_version").fetchone()[0] == 2
@@ -129,4 +129,19 @@ def test_migration_is_idempotent():
     first = owner_and_counts()
     init_db()
     assert owner_and_counts() == first
-    assert dbmod.MIGRATIONS[-1][0] >= 3
+    assert dbmod.MIGRATIONS[-1][0] >= 4
+
+
+def test_adds_mcp_keys_to_a_version_3_database():
+    build_v2_database(with_owner_row=True)
+    conn = sqlite3.connect(DB_PATH)
+    conn.executescript(dbmod.MULTI_USER_SCHEMA + "PRAGMA user_version = 3;")
+    conn.close()
+    before = owner_and_counts()
+    init_db()
+    after = owner_and_counts()
+    assert after[2] == 4
+    assert after[:2] == before[:2] and after[3:] == before[3:]
+    conn = sqlite3.connect(DB_PATH)
+    assert conn.execute("SELECT COUNT(*) FROM mcp_keys").fetchone()[0] == 0
+    conn.close()

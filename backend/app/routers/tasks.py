@@ -123,6 +123,9 @@ def create_task(body: TaskCreate, user: CurrentUser, conn: sqlite3.Connection = 
         position = today_insert_position(conn, uid, deadline)
     else:
         position = next_position(conn, uid)
+    # The column's CHECK predates "mcp", and SQLite can't widen a CHECK without
+    # rebuilding the table. The created event below records the real source.
+    stored_source = None if body.source == "mcp" else body.source
     cur = conn.execute(
         """INSERT INTO tasks (user_id, title, notes, handling, position, starred, recurring, board_id,
                               deadline, commitment_at, effort, state, today_flag, source, created_at)
@@ -130,7 +133,7 @@ def create_task(body: TaskCreate, user: CurrentUser, conn: sqlite3.Connection = 
         (
             uid, body.title, body.notes, body.handling, position, int(body.starred),
             int(body.recurring), body.board_id, deadline, body.commitment_at,
-            body.effort, body.state, today_flag, body.source, now_iso(),
+            body.effort, body.state, today_flag, stored_source, now_iso(),
         ),
     )
     task_id = cur.lastrowid
@@ -238,7 +241,7 @@ def update_task(task_id: int, body: TaskUpdate, user: CurrentUser, conn: sqlite3
 
 def apply_task_update(conn: sqlite3.Connection, task_id: int, body: TaskUpdate, uid: int, source: Source) -> dict:
     """PATCH semantics for one of `uid`'s tasks. Shared by the API route and
-    the Discord bot; `source` goes into every event it logs, so the event log
+    the Discord bot and the MCP server; `source` goes into every event it logs, so the event log
     shows where each change came from. Events from before this was recorded
     have no source, or "manual" on promoted/deferred (always the dashboard)."""
     write_lock(conn)

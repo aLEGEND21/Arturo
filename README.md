@@ -46,8 +46,7 @@ midnight, so something finished at 1am still counts for the day before
 Past days are rebuilt from the event log, which is what the dashboard's day
 arrows show. A recurring task's drawer draws its last six months from the
 same log as a heatmap: one tile per day, by whether the task ended it not
-started, in progress, or done. The Export button downloads every task as
-JSON.
+started, in progress, or done.
 
 Anyone with a Discord account can sign in. Each person gets their own tasks,
 rules, boards, notes and settings, and can't see anyone else's. Every query
@@ -92,7 +91,26 @@ Run only one copy of the backend per token. Host `uvicorn` and
 `docker compose` running at the same time with the same dev token would
 both answer every DM, and so would more than one uvicorn worker.
 
-Styling is a Tailwind theme defined in `frontend/src/app/globals.css`. Shared
+## MCP server
+
+Claude, or any other MCP client, can read and manage your tasks through the
+MCP server at `https://tasks.arnavm.com/mcp`. The server icon in the nav shows
+the URL, generates your API key, and has the setup steps. Add both to Claude
+as a custom connector with API key sign-in. Reminders and daily briefs are
+scheduled in Claude; Arturo only supplies the tasks.
+
+There are seven tools: `get_today`, `list_tasks`, `get_past_day`,
+`create_task`, `update_task`, `reorder_today` and `drop_task`. They use the same code as the dashboard and log events with
+`source = 'mcp'`.
+
+Each person has at most one key, and it only reaches their own tasks. The
+database stores a hash, so a key is shown once, when it's made. Regenerating
+replaces it and the old one stops working immediately. The code is in
+`backend/app/mcp_server.py`, and it runs inside the backend process.
+
+## Styling
+
+The styling is a Tailwind theme defined in `frontend/src/app/globals.css`. Shared
 components are in `components/industry.tsx` and class recipes in
 `lib/ui.ts`. There's a custom `phone:` breakpoint at 768px.
 

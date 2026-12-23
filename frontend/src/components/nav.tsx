@@ -2,16 +2,18 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
 import useSWR from "swr";
-import { API_BASE, Me, api, fetcher } from "@/lib/api";
+import { Me, api, fetcher } from "@/lib/api";
 import { buttonClass } from "@/lib/ui";
 import { cn } from "@/lib/utils";
-import { Skeleton } from "./industry";
+import { ServerIcon, Skeleton } from "./industry";
+import { McpDialog } from "./mcp-dialog";
 import { ThemeToggle } from "./theme-toggle";
 
 // Tighter than a standalone button: the nav is a compact strip. Labels stay
-// visible on phones too; an icon alone doesn't say what the button does
-// (the theme toggle is the exception: a sun or moon is self-explanatory).
+// visible on phones too; an icon alone doesn't say what the button does.
+// The theme toggle and the MCP button are the exceptions, icons only.
 const navButton = "py-[5.1px] px-[10.2px] phone:px-[6.8px]";
 
 export function Nav() {
@@ -19,6 +21,7 @@ export function Nav() {
   // nothing rather than a bar full of placeholders (and no 401 bounces).
   const onLogin = usePathname() === "/login";
   const { data: me, error: meError } = useSWR<Me>(onLogin ? null : "/api/auth/me", fetcher);
+  const [mcpOpen, setMcpOpen] = useState(false);
   if (onLogin) return null;
 
   async function logout() {
@@ -42,34 +45,17 @@ export function Nav() {
         >
           DASHBOARD
         </Link>
-        {/* The backend sets Content-Disposition, so a plain link downloads
-            the file — no fetch, no blob, and it works both in dev (straight
-            to the API origin) and behind the compose proxy. As a link it
-            takes the link hover color on its label. */}
-        <a
-          href={`${API_BASE}/api/export`}
-          download
-          className={buttonClass({ variant: "secondary", className: `${navButton} hover:text-accent-700` })}
-          aria-label="Export tasks as JSON"
-          title="Download today's list and every task ever, as JSON"
+        <button
+          type="button"
+          // Same square as the theme toggle beside it.
+          className={buttonClass({ variant: "secondary", className: "size-[29px] p-0" })}
+          onClick={() => setMcpOpen(true)}
+          aria-haspopup="dialog"
+          aria-label="MCP server: connect Arturo to Claude"
+          title="Connect Arturo to Claude"
         >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M12 3v12" />
-            <polyline points="7 10 12 15 17 10" />
-            <path d="M4 20h16" />
-          </svg>
-          <span>Export</span>
-        </a>
+          <ServerIcon />
+        </button>
         <ThemeToggle />
         {me ? (
           <button
@@ -100,7 +86,7 @@ export function Nav() {
             <span>Sign out</span>
           </button>
         ) : !meError ? (
-          // Holds the button's place, so Export doesn't slide left when the
+          // Holds the button's place, so the icons don't slide left when the
           // account loads. The hidden label gives it the button's own size.
           <span
             aria-hidden="true"
@@ -115,6 +101,7 @@ export function Nav() {
           </span>
         ) : null}
       </div>
+      {mcpOpen ? <McpDialog onClose={() => setMcpOpen(false)} /> : null}
     </header>
   );
 }

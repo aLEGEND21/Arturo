@@ -7,8 +7,9 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.routing import Route
 
-from . import auth
+from . import auth, mcp_server
 from .auth import require_admin, require_user
 from .bot.client import start_bot, stop_bot
 from .clock import DAY_START_HOUR
@@ -36,7 +37,8 @@ async def lifespan(app: FastAPI):
     # The Discord bot shares this event loop. Keep uvicorn on one worker:
     # each worker would open its own gateway connection and answer every DM.
     bot = await start_bot()
-    yield
+    async with mcp_server.endpoint.run():
+        yield
     await stop_bot(bot)
     scheduler.shutdown(wait=False)
 
@@ -54,10 +56,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Only /health and the auth routes are reachable without a session.
+# Only /health, the auth routes and /mcp are reachable without a session.
+# /mcp checks a per-user key instead (mcp_server.py).
 app.include_router(auth.router)
 app.include_router(tasks.router, dependencies=[Depends(require_user)])
 app.include_router(misc.router, dependencies=[Depends(require_user)])
+# A plain route, not a mount: a mount would redirect /mcp to /mcp/.
+app.router.routes.append(Route("/mcp", endpoint=mcp_server.endpoint))
 
 
 @app.get("/health")

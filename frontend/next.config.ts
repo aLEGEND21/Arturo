@@ -16,6 +16,8 @@ const nextConfig: NextConfig = {
       { source: "/api/jobs/:path*", destination: "/blocked" },
       { source: "/api/settings", destination: "/blocked" },
       { source: "/api/:path*", destination: `${apiProxyTarget}/api/:path*` },
+      // The MCP server. It checks a per-user key, not the session cookie.
+      { source: "/mcp", destination: `${apiProxyTarget}/mcp` },
       { source: "/health", destination: `${apiProxyTarget}/health` },
     ];
   },

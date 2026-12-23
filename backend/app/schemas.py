@@ -9,8 +9,9 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 
 Effort = Literal["short", "medium", "long"]
 State = Literal["not_started", "in_progress", "blocked", "done", "dropped"]
-# Where a change came from. Recorded on tasks.source and in event payloads.
-Source = Literal["dashboard", "discord"]
+# Where a change came from. Recorded in event payloads and, except for "mcp"
+# (see create_task), on tasks.source.
+Source = Literal["dashboard", "discord", "mcp"]
 
 # Timestamps are stored as strings: naive local ("2026-10-01T18:00"), a bare
 # date, or an ISO string with an offset. Years are bounded so converting any

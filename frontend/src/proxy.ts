@@ -17,9 +17,10 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except: API + health (proxied to the backend), the login page,
+  // Everything except: API, MCP and health (proxied to the backend; MCP
+  // clients send a key, never the cookie), the login page,
   // Next internals, and installable-app assets (manifest, icons).
   matcher: [
-    "/((?!api/|health|login|_next/|icons/|manifest\\.webmanifest|icon\\.png|apple-icon\\.png|favicon\\.ico).*)",
+    "/((?!api/|mcp|health|login|_next/|icons/|manifest\\.webmanifest|icon\\.png|apple-icon\\.png|favicon\\.ico).*)",
   ],
 };

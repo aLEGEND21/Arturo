@@ -36,7 +36,9 @@ backend/                FastAPI + SQLite (raw sqlite3, no ORM) + APScheduler
   app/clock.py          logical-day boundary (DAY_START_HOUR = 4)
   app/schemas.py        Pydantic request bodies, all bounded
   app/routers/tasks.py  /api/tasks: list, create, get, events, heatmap, patch, reorder
-  app/routers/misc.py   boards, rules, context notes, settings, history, export
+  app/routers/misc.py   boards, rules, context notes, settings, history, MCP key
+  app/mcp_server.py     MCP server at /mcp: task tools for Claude
+  app/mcp_keys.py       the per-user keys that open it
   app/jobs/maintenance.py  run_rollover, run_sweep, run_backup
   app/bot/              Discord bot: client.py (py-cord, DMs), agent.py (Claude loop), tools.py
   tests/                pytest; isolation, auth, limits, behavior, migration
@@ -49,7 +51,7 @@ frontend/               Next.js 16 (App Router), React 19, Tailwind 4, SWR, dnd-
   src/lib/api.ts        fetcher/api(), types, SWR cache helpers, date helpers
   src/lib/ui.ts         class recipes (buttonClass, inputClass, kickerClass)
   src/lib/utils.ts      cn() with tailwind-merge tuned to the theme
-  src/components/       industry.tsx (design primitives), today-list, task-drawer,
+  src/components/       industry.tsx (design primitives), mcp-dialog, today-list, task-drawer,
                         add-row, day-history, recurring-heatmap, effort-dot, context-strip, nav,
                         task-row, skeletons
   next.config.ts        /api proxy rewrites (only when API_PROXY_TARGET is set)
@@ -112,7 +114,7 @@ check, and a build, and by running the app when the change is visual.
 - `tasks.router` and `misc.router` are mounted with
   `dependencies=[Depends(require_user)]`, so every route in them 401s
   without a live session. Only `/health` and `/api/auth/*` (login, callback,
-  logout) are open. Put new data routes on one of these routers, or mount
+  logout) are open, and `/mcp` checks its own per-user key. Put new data routes on one of these routers, or mount
   them the same way.
 - Handlers take `user: CurrentUser` and **every query filters by
   `user["id"]`**, including UPDATE and DELETE (`... WHERE id = ? AND user_id = ?`).
@@ -169,7 +171,7 @@ When adding a migration:
    production database.
 
 Current versions: 1 baseline schema, 2 users and sessions, 3 multi-user
-(`user_id` columns, `user_settings`). The old `settings` row (id=1) now only
+(`user_id` columns, `user_settings`), 4 `mcp_keys`. The old `settings` row (id=1) now only
 supplies the app-wide `timezone`. Its other columns are dead but kept for
 rollback compatibility.
 
@@ -213,8 +215,8 @@ rollback compatibility.
 - **Every meaningful change logs an event** with `log_event`: `created`
   (payload `{"source", "today"}`), `promoted`, `deferred`, `completed`,
   `state_changed`, `dropped`, `committed`, `carried_over`. Events from a
-  person carry `"source": "dashboard" | "discord"` in the payload, so the log
-  shows whether the bot or the web made a change (older rows have no source,
+  person carry `"source": "dashboard" | "discord" | "mcp"` in the payload, so the log
+  shows whether the bot, an MCP client or the web made a change (older rows have no source,
   or `"manual"` on promoted/deferred, which was always the dashboard);
   rollover events carry `reason` instead. Day history
   (`GET /api/history/{day}`) is reconstructed purely from these events, and
@@ -279,6 +281,26 @@ rollback compatibility.
   match the voice.
 - Tests (`tests/test_bot.py`) use a scripted stand-in for the model.
   `conftest.py` blanks the bot env vars so tests never connect to Discord.
+
+### MCP server (`app/mcp_server.py`)
+
+- Served at `/mcp` inside the API process, stateless, JSON responses. The
+  modal behind the nav's server icon (`mcp-dialog.tsx`) shows the URL and key.
+- Auth is a per-user key sent as a Bearer token, checked by `McpEndpoint`
+  before the SDK sees the request (`require_user` doesn't apply to `/mcp`).
+  The key decides the user; **no tool may take a user id**. `mcp_keys` has one
+  row per user with only the key's hash, so regenerating overwrites the old
+  key. No OAuth, on purpose; the SDK's `auth=` would advertise it.
+- Tools call the handlers in `routers/tasks.py` (and `day_history` in
+  `misc.py`) with source `"mcp"`, and
+  reuse the bot's list order and `deadline_label`. `tasks.source` stays NULL
+  for tasks created here, because that column's CHECK only allows
+  `dashboard`/`discord`; the `created` event has the real source.
+- System timestamps are converted to Eastern before the model sees them.
+- `recurring=true` also sets `today_flag`, and recurring tasks can't be moved
+  off today or given a deadline here. `reorder_today` covers one section at a
+  time and leaves finished tasks out, like the dashboard's `openIds`.
+- Tests are in `tests/test_mcp.py` and go through the HTTP endpoint.
 
 ### Scheduled jobs (`app/jobs/maintenance.py`, wired in `main.py`)
 
