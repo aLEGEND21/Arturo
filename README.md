@@ -60,12 +60,14 @@ Since sign-up is open, inputs are bounded and each user has storage caps
 
 ## Discord bot
 
-You can DM the bot to add tasks, see your list, mark things done, and
-remove tasks, in plain language ("add buy milk for today", "what's on my
-list", "done with the essay", "remove the gym one"). Removing works like
+You can DM the bot to manage your tasks in plain language ("add buy milk
+for today", "what's on my list", "push the essay to friday", "make gym a
+daily thing", "how did yesterday go", "remove the gym one"). It can do
+everything the MCP server can: add, edit, complete, reorder and remove
+tasks, and look up past days. Removing works like
 the dashboard's Drop: the task leaves every list but stays in history.
-Claude reads each message and calls four tools (list, add, complete,
-remove) that use the same code as the dashboard, so tasks it adds land
+Claude reads each message and calls tools that use the same code as the
+dashboard, so tasks it adds land
 in the same place and log the same events (with `source = 'discord'`). It
 replies in a casual, lowercase texting voice.
 

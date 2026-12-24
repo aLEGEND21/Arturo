@@ -18,7 +18,8 @@ rebuilt from the event log.
 - Owner/maintainer: Arnav. The owner's Discord id is hardcoded as
   `OWNER_DISCORD_ID` in `backend/app/db.py`.
 - A Discord bot (`app/bot/`) answers DMs: Claude turns plain-language
-  messages into add, list, complete and remove tool calls on the sender's tasks.
+  messages into tool calls on the sender's tasks, with the same abilities as
+  the MCP server.
 - Planned but not built: bot check-ins and nudges, LLM summaries, a settings
   page, off-site backups. The schema already has columns for them
   (`nudge_level`, `last_nudged_at`, `snooze_*`, `handling`,
@@ -38,6 +39,7 @@ backend/                FastAPI + SQLite (raw sqlite3, no ORM) + APScheduler
   app/routers/tasks.py  /api/tasks: list, create, get, events, heatmap, patch, reorder
   app/routers/misc.py   boards, rules, context notes, settings, history, MCP key
   app/mcp_server.py     MCP server at /mcp: task tools for Claude
+  app/task_actions.py   task logic shared by the MCP server and the Discord bot
   app/mcp_keys.py       the per-user keys that open it
   app/jobs/maintenance.py  run_rollover, run_sweep, run_backup
   app/bot/              Discord bot: client.py (py-cord, DMs), agent.py (Claude loop), tools.py
@@ -245,9 +247,12 @@ rollback compatibility.
   for the author's Discord id; unknown ids are told to sign in on the
   dashboard. The model never supplies a user id, so tool calls can't reach
   another account.
-- The tools in `tools.py` **call the task code in `routers/tasks.py`
-  directly** (`create_task`, `list_tasks`, and `apply_task_update`, which the
-  PATCH route also wraps) with source `"discord"`. Removing is `state="dropped"` (the dashboard's Drop),
+- **The bot and the MCP server have the same abilities.** Both are thin
+  wrappers over `app/task_actions.py`, which calls the handlers in
+  `routers/tasks.py` and `day_history` in `misc.py`; the bot passes source
+  `"discord"`. Put new rules there, and give a new ability to both. Tool
+  arguments aren't checked by the API, so `tools.py` validates them. The
+  bot's lists only flag that a task has notes; `get_task` reads them. Removing is `state="dropped"` (the dashboard's Drop),
   never a hard delete: day history is built from the event log. Change a handler and the bot changes with it.
   `HTTPException`/`ValidationError` become `{"error": ...}` tool results.
 - `agent.py`: manual tool loop on `AsyncAnthropic`, model `ARTURO_BOT_MODEL`
@@ -255,7 +260,7 @@ rollback compatibility.
   a second per call for no gain), at most 6 rounds. Latency is almost all
   API round trips (~0.7s each), so the user's open tasks
   (`tools.task_snapshot`) ride on the newest user message: viewing takes
-  one call and add/complete/remove take two. Keep the snapshot on the newest
+  one call and most changes take two. Keep the snapshot on the newest
   message, not in the system prompt; before the history, the model reads it
   as stale and invents duplicates. The snapshot's "Finished today: x of y"
   line (everything on today, recurring included) is counted in code so the
@@ -267,7 +272,7 @@ rollback compatibility.
   **The model never does date math**: it got weekdays and "tomorrow" wrong.
   Deadlines reach it as labels from `tools.deadline_label` ("due Tue 10/27
   11:59pm (in 2 days)", relative words on the logical day), and the system
-  prompt carries a 14-day calendar for days the user names ("due friday").
+  prompt carries a calendar (the past 7 days and the next 14) for days the user names ("due friday").
   History holds only text, not past tool calls; the prompt tells the model
   so, or it decides its earlier "marked it done" never happened. SQLite work
   runs in `asyncio.to_thread` with its own connection. The incoming DM is
@@ -291,14 +296,18 @@ rollback compatibility.
   The key decides the user; **no tool may take a user id**. `mcp_keys` has one
   row per user with only the key's hash, so regenerating overwrites the old
   key. No OAuth, on purpose; the SDK's `auth=` would advertise it.
-- Tools call the handlers in `routers/tasks.py` (and `day_history` in
-  `misc.py`) with source `"mcp"`, and
-  reuse the bot's list order and `deadline_label`. `tasks.source` stays NULL
+- Tools go through `task_actions.py`, shared with the bot, with source
+  `"mcp"`, and reuse the bot's `deadline_label`. `tasks.source` stays NULL
   for tasks created here, because that column's CHECK only allows
   `dashboard`/`discord`; the `created` event has the real source.
+- The model learns what fields mean from the server instructions and the
+  parameter descriptions. The effort scale (short under 30 minutes, medium
+  30 minutes to 4 hours, long 4 hours or more) is `EFFORT_SCALE` in
+  `schemas.py`, shared with the Discord bot's `add_task`; both models set it
+  by their own estimate unless the user gives one.
 - System timestamps are converted to Eastern before the model sees them.
 - `recurring=true` also sets `today_flag`, and recurring tasks can't be moved
-  off today or given a deadline here. `reorder_today` covers one section at a
+  off today or given a deadline, here or in the bot. `reorder_today` covers one section at a
   time and leaves finished tasks out, like the dashboard's `openIds`.
 - Tests are in `tests/test_mcp.py` and go through the HTTP endpoint.
 

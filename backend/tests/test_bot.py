@@ -13,6 +13,7 @@ from app.bot import tools
 from app.bot.tools import deadline_label, run_tool, task_snapshot
 from app.clock import logical_day_start, logical_today
 from app.db import now_iso
+from app.schemas import EFFORT_SCALE
 
 
 def user_of(client) -> dict:
@@ -29,6 +30,14 @@ def test_add_task_logs_a_discord_creation(alice, db):
     assert row["deadline"].endswith("T23:59")
     events = [e["event_type"] for e in alice.get(f"/api/tasks/{task['id']}/events").json()]
     assert events == ["promoted", "created"]
+
+
+def test_add_task_asks_the_model_for_effort(alice, db):
+    schema = next(t for t in tools.TOOLS if t["name"] == "add_task")["input_schema"]
+    assert EFFORT_SCALE in schema["properties"]["effort"]["description"]
+    assert "effort" in schema["required"]
+    run_tool(db, user_of(alice), "add_task", {"title": "Essay", "today": False, "effort": "long"})
+    assert db.execute("SELECT effort FROM tasks WHERE title = 'Essay'").fetchone()["effort"] == "long"
 
 
 def test_add_task_to_backlog(alice, db):
@@ -99,9 +108,69 @@ def test_bad_tool_input_is_an_error_result(alice, db):
     assert "deadline" in out["error"]
     assert "error" in run_tool(db, user_of(alice), "add_task", {"title": "", "today": False})
     assert "error" in run_tool(db, user_of(alice), "complete_task", {"task_id": "7"})
-    assert "error" in run_tool(db, user_of(alice), "list_tasks", {"view": "all"})
+    assert "error" in run_tool(db, user_of(alice), "list_tasks", {"view": "nope"})
     assert "error" in run_tool(db, user_of(alice), "drop_table", {})
     assert alice.get("/api/tasks").json() == []
+
+
+def test_update_task_changes_only_what_is_passed(alice, db):
+    me = user_of(alice)
+    tid = run_tool(db, me, "add_task", {
+        "title": "old", "today": False, "effort": "short", "notes": "n", "deadline": "2099-01-02",
+    })["created"]["id"]
+    out = run_tool(db, me, "update_task", {"task_id": tid, "title": "new", "today": True, "state": "blocked"})["updated"]
+    assert (out["title"], out["today"], out["state"], out["effort"]) == ("new", True, "blocked", "short")
+    assert run_tool(db, me, "get_task", {"task_id": tid})["notes"] == "n"
+    snapshot = task_snapshot(db, me)[0]
+    assert "short effort" in snapshot and "has notes" in snapshot
+    run_tool(db, me, "update_task", {"task_id": tid, "deadline": "", "notes": "", "effort": "none"})
+    task = alice.get(f"/api/tasks/{tid}").json()
+    assert (task["deadline"], task["notes"], task["effort"]) == (None, None, None)
+    # Dropping only goes through remove_task, and a removed task can return.
+    assert "error" in run_tool(db, me, "update_task", {"task_id": tid, "state": "dropped"})
+    run_tool(db, me, "remove_task", {"task_id": tid})
+    assert run_tool(db, me, "list_tasks", {"view": "all"})["tasks"][0]["state"] == "dropped"
+    run_tool(db, me, "update_task", {"task_id": tid, "state": "not_started"})
+    assert run_tool(db, me, "list_tasks", {"view": "backlog"})["total"] == 1
+    events = alice.get(f"/api/tasks/{tid}/events").json()
+    assert {e["payload"]["source"] for e in events} == {"discord"}
+
+
+def test_recurring_tasks_and_reorder(alice, db):
+    me = user_of(alice)
+    a, b = [run_tool(db, me, "add_task", {"title": t, "today": True})["created"]["id"] for t in "ab"]
+    tid = run_tool(db, me, "add_task", {"title": "read", "today": False, "deadline": "2020-01-01"})["created"]["id"]
+    out = run_tool(db, me, "update_task", {"task_id": tid, "recurring": True})["updated"]
+    assert (out["recurring"], out["today"], "deadline" in out) == (True, True, False)
+    assert "overdue" not in task_snapshot(db, me)[0]
+    assert "Recurring" in run_tool(db, me, "update_task", {"task_id": tid, "today": False})["error"]
+    assert "deadline" in run_tool(
+        db, me, "add_task", {"title": "x", "today": True, "recurring": True, "deadline": "2099-01-01"})["error"]
+
+    for order in ([a, b], [b, a]):
+        assert [t["id"] for t in run_tool(db, me, "reorder_today", {"task_ids": order})["order"]] == order
+    for bad in ([a, tid], [], ["1"], None):
+        assert "error" in run_tool(db, me, "reorder_today", {"task_ids": bad})
+
+
+def test_past_day_and_new_tools_stay_with_the_caller(alice, bob, db):
+    tid = run_tool(db, user_of(alice), "add_task", {"title": "essay", "today": True})["created"]["id"]
+    run_tool(db, user_of(alice), "complete_task", {"task_id": tid})
+    tz = ZoneInfo("America/New_York")
+    day = logical_today(tz) - timedelta(days=1)
+    at = (logical_day_start(day, tz) + timedelta(hours=6)).astimezone(timezone.utc).isoformat()
+    db.execute("UPDATE task_events SET created_at = ?", (at,))
+    db.commit()
+    args = {"day": day.isoformat()}
+    assert [t["status"] for t in run_tool(db, user_of(alice), "get_past_day", args)["tasks"]] == ["done"]
+    assert "past days" in run_tool(db, user_of(alice), "get_past_day", {"day": logical_today(tz).isoformat()})["error"]
+
+    assert run_tool(db, user_of(bob), "get_past_day", args)["tasks"] == []
+    assert run_tool(db, user_of(bob), "list_tasks", {"view": "all"})["tasks"] == []
+    for name, extra in (("get_task", {}), ("update_task", {"title": "hacked"})):
+        assert "not found" in run_tool(db, user_of(bob), name, {"task_id": tid, **extra})["error"].lower()
+    assert "error" in run_tool(db, user_of(bob), "reorder_today", {"task_ids": [tid]})
+    assert alice.get(f"/api/tasks/{tid}").json()["title"] == "essay"
 
 
 def test_daily_cap_counts_only_todays_incoming_messages(alice, bob, db):

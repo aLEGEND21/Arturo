@@ -1,6 +1,7 @@
 """The task tools Claude may call while answering a DM.
 
-Each tool calls the dashboard's own route handlers, so positions, events,
+They cover the same ground as the MCP server's tools and share their logic
+(task_actions.py), which calls the dashboard's own route handlers, so positions, events,
 deadline defaults, caps and input bounds behave exactly as they do on the
 web. Change a handler and the bot changes with it.
 
@@ -11,16 +12,18 @@ another account's data."""
 import json
 import sqlite3
 from datetime import date, datetime
+from typing import Optional
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, StrictInt, ValidationError
 
-from ..clock import logical_date
+from .. import task_actions
+from ..clock import logical_date, logical_today
 from ..db import app_timezone
 from ..routers import tasks
-from ..schemas import TaskCreate, TaskUpdate
-from ..task_actions import dashboard_backlog, dashboard_today
+from ..schemas import EFFORT_HELP, STATE_HELP, Effort
+from ..task_actions import EditableState, EffortOrNone, dashboard_backlog, dashboard_today, every_task
 
 # A long backlog would cost tokens on every listing for little benefit; the
 # dashboard is the place to browse everything.
@@ -33,12 +36,37 @@ TOOLS = [
             "List the user's tasks in dashboard order. 'today' is their today list (including "
             "tasks already done today, plus recurring tasks separately); 'backlog' is the All "
             "tasks list: open tasks not on today, soonest due first. The newest message already "
-            "has both lists, so only call this when that list was cut short."
+            "has both of those, so only ask for them when that list was cut short. 'all' is every "
+            "task ever, newest first, including done and removed ones: use it to find or bring back "
+            "an old task."
         ),
         "input_schema": {
             "type": "object",
-            "properties": {"view": {"type": "string", "enum": ["today", "backlog"]}},
+            "properties": {"view": {"type": "string", "enum": ["today", "backlog", "all"]}},
             "required": ["view"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "get_task",
+        "description": "One task in full, by id, including its notes.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"task_id": {"type": "integer"}},
+            "required": ["task_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "get_past_day",
+        "description": (
+            "What was on the user's list when a past day ended. Status is done, not_finished, or "
+            "missed (a recurring task not done). For several days, call it once per day."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {"day": {"type": "string", "description": "YYYY-MM-DD, before today."}},
+            "required": ["day"],
             "additionalProperties": False,
         },
     },
@@ -47,7 +75,8 @@ TOOLS = [
         "description": (
             "Create a task. Set today=true when the user wants it on today's list (they say today, "
             "tonight, now, or it is due today); otherwise it goes to the backlog. A today task "
-            "without a deadline is due 11:59 PM today automatically."
+            "without a deadline is due 11:59 PM today automatically. Set recurring=true for something "
+            "they do every day; daily is the only repeat schedule, and it takes no deadline."
         ),
         "input_schema": {
             "type": "object",
@@ -58,10 +87,85 @@ TOOLS = [
                     "type": "string",
                     "description": "Local Eastern time as YYYY-MM-DDTHH:MM, or a bare YYYY-MM-DD. No offset.",
                 },
-                "effort": {"type": "string", "enum": ["short", "medium", "long"]},
-                "notes": {"type": "string"},
+                "effort": {
+                    "type": "string",
+                    "enum": ["short", "medium", "long"],
+                    "description": (
+                        f"{EFFORT_HELP} Use the user's value if they gave one, otherwise your own estimate. "
+                        "Don't ask about it or mention your estimate in the reply."
+                    ),
+                },
+                "recurring": {"type": "boolean"},
+                "notes": {"type": "string", "description": "Extra details, links or context the user gave."},
             },
-            "required": ["title", "today"],
+            "required": ["title", "today", "effort"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "update_task",
+        "description": (
+            "Change one of the user's tasks, by id: rename it, set its state, deadline, effort or notes, "
+            "make it repeat daily, or move it on or off today. Pass only what changes; the rest stays."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "integer"},
+                "title": {"type": "string"},
+                "state": {
+                    "type": "string",
+                    "enum": ["not_started", "in_progress", "blocked", "done"],
+                    "description": f"{STATE_HELP} not_started reopens a finished or removed task.",
+                },
+                "today": {
+                    "type": "boolean",
+                    "description": "true moves it to today's list, false back to All tasks.",
+                },
+                "recurring": {
+                    "type": "boolean",
+                    "description": (
+                        "true repeats it every day and puts it on today; false makes it a one-off, still on today."
+                    ),
+                },
+                "deadline": {
+                    "type": "string",
+                    "description": (
+                        "Local Eastern time as YYYY-MM-DDTHH:MM, or a bare YYYY-MM-DD. An empty string clears it."
+                    ),
+                },
+                "effort": {
+                    "type": "string",
+                    "enum": ["short", "medium", "long", "none"],
+                    "description": f"{EFFORT_HELP} none clears it.",
+                },
+                "notes": {
+                    "type": "string",
+                    "description": (
+                        "Replaces the existing notes, so to add to a task that has notes, read them with get_task "
+                        "first and pass the combined text. An empty string clears them."
+                    ),
+                },
+            },
+            "required": ["task_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "reorder_today",
+        "description": (
+            "Set the priority of today's tasks: the given ones move to the top in this order, and the rest "
+            "keep their order below. Pass unfinished tasks from today's list, or recurring ones, but not both; "
+            "they are separate sections."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "task_ids": {
+                    "type": "array", "items": {"type": "integer"}, "description": "Most important first.",
+                },
+            },
+            "required": ["task_ids"],
             "additionalProperties": False,
         },
     },
@@ -142,29 +246,45 @@ def _tz(conn: sqlite3.Connection) -> ZoneInfo:
     return ZoneInfo(app_timezone(conn))
 
 
+def _done_label(utc_iso: str, tz: ZoneInfo) -> str:
+    """When a task was finished, spelled out like a deadline label."""
+    at = datetime.fromisoformat(utc_iso).astimezone(tz)
+    day = relative_day(logical_date(at, tz), logical_today(tz))
+    return f"{at:%a} {at.month}/{at.day} {_clock_time(at)} ({day})"
+
+
 def _brief(task: dict, tz: ZoneInfo) -> dict:
     out = {"id": task["id"], "title": task["title"], "state": task["state"], "today": task["today_flag"]}
-    if task["deadline"]:
+    # A recurring task may keep a deadline from before it repeated. The
+    # dashboard doesn't show it, and here it would read as overdue.
+    if task["deadline"] and not task["recurring"]:
         out["deadline"] = deadline_label(task["deadline"], tz)
     if task["recurring"]:
-        out["recurring"] = True
+        out |= {"recurring": True, "streak": task["streak"]}
+    if task["effort"]:
+        out["effort"] = task["effort"]
+    if task["completed_at"]:
+        out["completed"] = _done_label(task["completed_at"], tz)
+    # Notes can be 10,000 characters each, so lists only say they exist.
+    if task["notes"]:
+        out["has_notes"] = True
     return out
 
 
 def _list(conn: sqlite3.Connection, user: dict, args: dict) -> dict:
-    view = args.get("view")
-    if view not in ("today", "backlog"):
-        return {"error": "view must be 'today' or 'backlog'"}
-    if view == "backlog":
-        rows = dashboard_backlog(conn, user)
-        return {"view": view, "tasks": [_brief(t, _tz(conn)) for t in rows[:MAX_LISTED]], "total": len(rows)}
+    view, tz = args.get("view"), _tz(conn)
+    if view not in ("today", "backlog", "all"):
+        return {"error": "view must be 'today', 'backlog' or 'all'"}
+    if view != "today":
+        rows = dashboard_backlog(conn, user) if view == "backlog" else every_task(conn, user)
+        return {"view": view, "tasks": [_brief(t, tz) for t in rows[:MAX_LISTED]], "total": len(rows)}
     regular, recurring = dashboard_today(conn, user)
     return {
         "view": view,
-        "tasks": [_brief(t, _tz(conn)) for t in regular[:MAX_LISTED]],
+        "tasks": [_brief(t, tz) for t in regular[:MAX_LISTED]],
         "done": sum(t["state"] == "done" for t in regular + recurring),
         "total": len(regular) + len(recurring),
-        "recurring": [_brief(t, _tz(conn)) for t in recurring],
+        "recurring": [_brief(t, tz) for t in recurring],
     }
 
 
@@ -183,8 +303,14 @@ def task_snapshot(conn: sqlite3.Connection, user: dict, now: datetime | None = N
         parts = [f"id {t['id']}: {json.dumps(t['title'])}"]
         if t["state"] != "not_started":
             parts.append(t["state"])
-        if t["deadline"]:
+        if t["deadline"] and not t["recurring"]:
             parts.append(deadline_label(t["deadline"], tz, now))
+        if t["effort"]:
+            parts.append(f"{t['effort']} effort")
+        if t["recurring"]:
+            parts.append(f"streak {t['streak']}")
+        if t["notes"]:
+            parts.append("has notes")
         return "- " + ", ".join(parts)
 
     # Counted here, not left to the model, so "done x/y" is always right.
@@ -212,37 +338,86 @@ def task_snapshot(conn: sqlite3.Connection, user: dict, now: datetime | None = N
     return "\n".join(out), [t["title"] for t in on_today + backlog]
 
 
+# The API doesn't check a tool call against its schema, so arguments are
+# validated here. A ValidationError becomes an error result in run_tool.
+class _TaskId(BaseModel):
+    task_id: StrictInt
+
+
+class _AddArgs(BaseModel):
+    title: str
+    today: bool = False
+    deadline: Optional[str] = None
+    recurring: bool = False
+    effort: Optional[Effort] = None
+    notes: Optional[str] = None
+
+
+class _UpdateArgs(_TaskId):
+    title: Optional[str] = None
+    state: Optional[EditableState] = None
+    today: Optional[bool] = None
+    recurring: Optional[bool] = None
+    deadline: Optional[str] = None
+    effort: Optional[EffortOrNone] = None
+    notes: Optional[str] = None
+
+
+class _ReorderArgs(BaseModel):
+    task_ids: list[StrictInt] = Field(min_length=1, max_length=500)
+
+
+class _DayArgs(BaseModel):
+    day: str
+
+
+def _get(conn: sqlite3.Connection, user: dict, args: dict) -> dict:
+    task = tasks.fetch_task(conn, _TaskId(**args).task_id, user["id"])
+    return {**_brief(task, _tz(conn)), "notes": task["notes"]}
+
+
+def _past_day(conn: sqlite3.Connection, user: dict, args: dict) -> dict:
+    return task_actions.past_day(conn, user, _tz(conn), _DayArgs(**args).day)
+
+
 def _add(conn: sqlite3.Connection, user: dict, args: dict) -> dict:
-    body = TaskCreate(
-        title=args.get("title"),
-        today=bool(args.get("today", False)),
-        deadline=args.get("deadline") or None,
-        effort=args.get("effort") or None,
-        notes=args.get("notes") or None,
-        source="discord",
-    )
-    return {"created": _brief(tasks.create_task(body, user, conn), _tz(conn))}
+    # An empty optional field means the model had nothing for it.
+    given = _AddArgs(**{k: v for k, v in args.items() if v not in (None, "")})
+    tz = _tz(conn)
+    return {"created": _brief(task_actions.create(conn, user, tz, "discord", **given.model_dump()), tz)}
+
+
+def _update(conn: sqlite3.Connection, user: dict, args: dict) -> dict:
+    tz = _tz(conn)
+    task = task_actions.update(conn, user, tz, "discord", **_UpdateArgs(**args).model_dump())
+    return {"updated": _brief(task, tz)}
 
 
 def _complete(conn: sqlite3.Connection, user: dict, args: dict) -> dict:
-    task_id = args.get("task_id")
-    if not isinstance(task_id, int):
-        return {"error": "task_id must be an integer"}
-    task = tasks.apply_task_update(conn, task_id, TaskUpdate(state="done"), user["id"], "discord")
-    return {"completed": _brief(task, _tz(conn))}
+    tz = _tz(conn)
+    task = task_actions.update(conn, user, tz, "discord", _TaskId(**args).task_id, state="done")
+    return {"completed": _brief(task, tz)}
 
 
 def _remove(conn: sqlite3.Connection, user: dict, args: dict) -> dict:
-    # Removing is the dashboard's Drop: the task leaves every list, but its
-    # row and events stay so day history still shows what happened.
-    task_id = args.get("task_id")
-    if not isinstance(task_id, int):
-        return {"error": "task_id must be an integer"}
-    task = tasks.apply_task_update(conn, task_id, TaskUpdate(state="dropped"), user["id"], "discord")
+    task = task_actions.drop(conn, user, "discord", _TaskId(**args).task_id)
     return {"removed": _brief(task, _tz(conn))}
 
 
-_HANDLERS = {"list_tasks": _list, "add_task": _add, "complete_task": _complete, "remove_task": _remove}
+def _reorder(conn: sqlite3.Connection, user: dict, args: dict) -> dict:
+    return task_actions.reorder_today(conn, user, _ReorderArgs(**args).task_ids)
+
+
+_HANDLERS = {
+    "list_tasks": _list,
+    "get_task": _get,
+    "get_past_day": _past_day,
+    "add_task": _add,
+    "update_task": _update,
+    "complete_task": _complete,
+    "remove_task": _remove,
+    "reorder_today": _reorder,
+}
 
 
 def run_tool(conn: sqlite3.Connection, user: dict, name: str, args: dict) -> dict:
