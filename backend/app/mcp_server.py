@@ -8,8 +8,8 @@ account. The session cookie is never read here.
 
 Like the Discord bot, the tools call the dashboard's own task handlers, so
 positions, events, deadline defaults, caps and input bounds behave exactly
-as they do on the web. The date labels and list order are the bot's too
-(bot/tools.py).
+as they do on the web. The logic behind the tools is shared with the bot
+(task_actions.py), and so are the date labels (bot/tools.py).
 
 It runs inside the API process, so SQLite keeps a single owning process, and
 it is stateless: each POST is authenticated and answered on its own, and a
@@ -19,7 +19,7 @@ import sqlite3
 import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
-from datetime import date, datetime
+from datetime import datetime
 from typing import Annotated, Literal, Optional
 from zoneinfo import ZoneInfo
 
@@ -35,13 +35,16 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
+from . import task_actions
 from .auth import APP_URL
-from .bot.tools import dashboard_backlog, dashboard_today, deadline_label
+from .bot.tools import deadline_label
 from .clock import logical_today
-from .db import app_timezone, get_conn, write_lock
+from .db import app_timezone, get_conn
 from .mcp_keys import user_for_key
-from .routers import misc, tasks
-from .schemas import EFFORT_HELP, EFFORT_SCALE, STATE_HELP, Effort, ReorderRequest, TaskCreate, TaskUpdate
+from .schemas import EFFORT_HELP, EFFORT_SCALE, STATE_HELP, Effort
+from .task_actions import (
+    EditableState, EffortOrNone, dashboard_backlog, dashboard_today, every_task, local_time,
+)
 
 # Requests per user per minute. Far above what a scheduled brief or a chat
 # needs; it only stops a runaway client from hogging the one process.
@@ -101,12 +104,6 @@ def _account(ctx: Context) -> Iterator[tuple[sqlite3.Connection, dict, ZoneInfo]
         conn.close()
 
 
-def _local_time(utc_iso: str, tz: ZoneInfo) -> str:
-    """A system timestamp in Eastern time. In UTC an evening finish reads as
-    the next day."""
-    return datetime.fromisoformat(utc_iso).astimezone(tz).strftime("%Y-%m-%dT%H:%M")
-
-
 def _task(task: dict, tz: ZoneInfo) -> dict:
     """A task as the model sees it. Empty fields are left out."""
     out = {"id": task["id"], "title": task["title"], "state": task["state"], "on_today": task["today_flag"]}
@@ -122,24 +119,8 @@ def _task(task: dict, tz: ZoneInfo) -> dict:
         if task[field]:
             out[field] = task[field]
     if task["completed_at"]:
-        out["completed_at"] = _local_time(task["completed_at"], tz)
+        out["completed_at"] = local_time(task["completed_at"], tz)
     return out
-
-
-def _local_deadline(value: Optional[str], tz: ZoneInfo) -> Optional[str]:
-    """Deadlines are stored as naive Eastern strings whose lexical order is
-    chronological. Models often add seconds or an offset, so convert to the
-    stored format. Anything unparseable goes through as is for the schema to
-    reject with a proper message."""
-    if not value or len(value) == 10:
-        return value or None
-    try:
-        at = datetime.fromisoformat(value)
-        if at.tzinfo is not None:
-            at = at.astimezone(tz)
-        return at.strftime("%Y-%m-%dT%H:%M")
-    except (ValueError, OverflowError):
-        return value
 
 
 @mcp.tool(annotations=READ)
@@ -171,11 +152,7 @@ def list_tasks(
 ) -> dict:
     """List tasks beyond today's list. `total` says how many exist if the list was cut at `limit`."""
     with _account(ctx) as (conn, user, tz):
-        if view == "backlog":
-            rows = dashboard_backlog(conn, user)
-        else:
-            rows = tasks.list_tasks(user=user, view="all", board_id=None, conn=conn)
-            rows.sort(key=lambda t: t["id"], reverse=True)
+        rows = dashboard_backlog(conn, user) if view == "backlog" else every_task(conn, user)
         return {"total": len(rows), "tasks": [_task(t, tz) for t in rows[:limit]]}
 
 
@@ -184,23 +161,7 @@ def get_past_day(ctx: Context, day: Annotated[str, Field(description="YYYY-MM-DD
     """What was on the list when a past day ended, for recaps and reviews; call once per day for a week. Status is
     done, not_finished, or missed (a recurring task not done). Tasks dropped or moved off that day are left out."""
     with _account(ctx) as (conn, user, tz):
-        history = misc.day_history(day, user, conn)["tasks"]
-        out = []
-        for t in history:
-            item = {"id": t["id"], "title": t["title"], "status": t["status"]}
-            if t["recurring"]:
-                item["recurring"] = True
-            if t["effort"]:
-                item["effort"] = t["effort"]
-            if t["completed_at"]:
-                item["completed_at"] = _local_time(t["completed_at"], tz)
-            out.append(item)
-        return {
-            "day": date.fromisoformat(day).strftime("%A %Y-%m-%d"),
-            "done": sum(t["status"] == "done" for t in history),
-            "total": len(history),
-            "tasks": out,
-        }
+        return task_actions.past_day(conn, user, tz, day)
 
 
 @mcp.tool(annotations=WRITE)
@@ -223,13 +184,10 @@ def create_task(
 ) -> dict:
     """Create a task. Daily is the only repeat schedule."""
     with _account(ctx) as (conn, user, tz):
-        if recurring and deadline:
-            raise ToolError("Recurring tasks repeat every day and can't have a deadline.")
-        body = TaskCreate(
-            title=title, today=today, deadline=_local_deadline(deadline, tz),
-            recurring=recurring, effort=effort, notes=notes or None, source="mcp",
-        )
-        return _task(tasks.create_task(body, user, conn), tz)
+        return _task(task_actions.create(
+            conn, user, tz, "mcp", title=title, today=today, deadline=deadline,
+            recurring=recurring, effort=effort, notes=notes,
+        ), tz)
 
 
 @mcp.tool(annotations=WRITE)
@@ -238,7 +196,7 @@ def update_task(
     task_id: int,
     title: Optional[str] = None,
     state: Annotated[
-        Optional[Literal["not_started", "in_progress", "blocked", "done"]],
+        Optional[EditableState],
         Field(description=STATE_HELP),
     ] = None,
     today: Annotated[
@@ -250,7 +208,7 @@ def update_task(
     ] = None,
     deadline: Annotated[Optional[str], Field(description=f"{DEADLINE_HELP} An empty string clears it.")] = None,
     effort: Annotated[
-        Optional[Literal["short", "medium", "long", "none"]],
+        Optional[EffortOrNone],
         Field(description=f"{EFFORT_HELP} Set it when the user gives one, or estimate it yourself if the task has "
                           "none or its scope changed. none clears it."),
     ] = None,
@@ -260,29 +218,10 @@ def update_task(
 ) -> dict:
     """Change a task: rename, complete, reschedule, set effort, repeat daily, or move it on or off today. Omitted fields stay."""
     with _account(ctx) as (conn, user, tz):
-        fields: dict = {"title": title, "state": state, "today_flag": today, "recurring": recurring, "effort": effort}
-        fields = {k: v for k, v in fields.items() if v is not None}
-        # Null means "omitted" to a model, so clearing is "none" or an empty
-        # string, stored as null like the dashboard does.
-        if effort == "none":
-            fields["effort"] = None
-        if deadline is not None:
-            fields["deadline"] = _local_deadline(deadline, tz)
-        if notes is not None:
-            fields["notes"] = notes or None
-        # Recurring tasks are always on today: one that isn't would show in
-        # neither list until the next rollover.
-        repeats = recurring
-        if repeats is None:
-            repeats = tasks.fetch_task(conn, task_id, user["id"])["recurring"]
-        if repeats and today is False:
-            raise ToolError("Recurring tasks always stay on today's list.")
-        if repeats and deadline:
-            raise ToolError("Recurring tasks repeat every day and can't have a deadline.")
-        if recurring:
-            fields["today_flag"] = True
-        body = TaskUpdate(**fields)
-        return _task(tasks.apply_task_update(conn, task_id, body, user["id"], "mcp"), tz)
+        return _task(task_actions.update(
+            conn, user, tz, "mcp", task_id, title=title, state=state, today=today,
+            recurring=recurring, deadline=deadline, effort=effort, notes=notes,
+        ), tz)
 
 
 @mcp.tool(annotations=WRITE)
@@ -296,23 +235,7 @@ def reorder_today(
     """Set the priority of today's tasks: the given ones move to the top in this order. Pass open tasks from
     today's list, or recurring ones, but not both; they are separate sections. Returns the section's new order."""
     with _account(ctx) as (conn, user, tz):
-        # Locked before reading the current order, so a change made on the
-        # dashboard meanwhile can't be overwritten with a stale one.
-        write_lock(conn)
-        regular, recurring = dashboard_today(conn, user)
-        # Finished tasks only sink for display and keep their stored
-        # position, so they stay out of reorders, as on the dashboard.
-        sections = [t["id"] for t in regular if t["state"] != "done"], [t["id"] for t in recurring]
-        wanted = set(task_ids)
-        section = next((ids for ids in sections if wanted <= set(ids)), None)
-        if section is None:
-            raise ToolError("Every id must be an open task on today's list, or every id a recurring task.")
-        if len(wanted) != len(task_ids):
-            raise ToolError("A task id is listed twice.")
-        order = task_ids + [i for i in section if i not in wanted]
-        tasks.reorder_tasks(ReorderRequest(ids=order), user, conn)
-        titles = {t["id"]: t["title"] for t in regular + recurring}
-        return {"order": [{"id": i, "title": titles[i]} for i in order]}
+        return task_actions.reorder_today(conn, user, task_ids)
 
 
 @mcp.tool(annotations=DROP)
@@ -320,7 +243,7 @@ def drop_task(ctx: Context, task_id: int) -> dict:
     """Remove a task the user no longer wants to do. It leaves every list but stays in history. If they
     finished it, use update_task with state done instead."""
     with _account(ctx) as (conn, user, tz):
-        return _task(tasks.apply_task_update(conn, task_id, TaskUpdate(state="dropped"), user["id"], "mcp"), tz)
+        return _task(task_actions.drop(conn, user, "mcp", task_id), tz)
 
 
 # --- HTTP endpoint ---

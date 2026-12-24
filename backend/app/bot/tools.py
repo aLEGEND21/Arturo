@@ -20,6 +20,7 @@ from ..clock import logical_date
 from ..db import app_timezone
 from ..routers import tasks
 from ..schemas import TaskCreate, TaskUpdate
+from ..task_actions import dashboard_backlog, dashboard_today
 
 # A long backlog would cost tokens on every listing for little benefit; the
 # dashboard is the place to browse everything.
@@ -165,27 +166,6 @@ def _list(conn: sqlite3.Connection, user: dict, args: dict) -> dict:
         "total": len(regular) + len(recurring),
         "recurring": [_brief(t, _tz(conn)) for t in recurring],
     }
-
-
-def dashboard_today(conn: sqlite3.Connection, user: dict) -> tuple[list[dict], list[dict]]:
-    """Today's list in the dashboard's display order: regular tasks by
-    position with finished ones sunk to the bottom, and recurring tasks as
-    their own section. Mirrors `regular`/`recurring` in frontend
-    src/app/page.tsx; change both together."""
-    rows = tasks.list_tasks(user=user, view="today", board_id=None, conn=conn)
-    regular = [t for t in rows if not t["recurring"]]
-    regular = [t for t in regular if t["state"] != "done"] + [t for t in regular if t["state"] == "done"]
-    return regular, [t for t in rows if t["recurring"]]
-
-
-def dashboard_backlog(conn: sqlite3.Connection, user: dict) -> list[dict]:
-    """The dashboard's All tasks column: open tasks not on today, soonest
-    deadline first, then undated ones in position order. Mirrors `backlog`
-    in frontend src/app/page.tsx, which compares the naive local deadline
-    strings lexically; the stable sort keeps position order for ties."""
-    rows = tasks.list_tasks(user=user, view="backlog", board_id=None, conn=conn)
-    rows = [t for t in rows if not t["recurring"] and not t["today_flag"]]
-    return sorted(rows, key=lambda t: (t["deadline"] is None, t["deadline"] or ""))
 
 
 def task_snapshot(conn: sqlite3.Connection, user: dict, now: datetime | None = None) -> tuple[str, list[str]]:
