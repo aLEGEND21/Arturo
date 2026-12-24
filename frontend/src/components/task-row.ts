@@ -39,7 +39,7 @@ export const recurringRowClass = cn(
   rowGap
 );
 
-/** A past day's rows: read-only, one line, checkbox first. */
+/** A past day's rows: read-only, checkbox first. */
 export const historyRowClass = cn("flex items-center", rowGap, rowPadding, checkboxInset);
 
 /** Margins for whatever stands in the drag handle's column (the handle, its
@@ -82,4 +82,8 @@ export function rowMetaClass(col: 2 | 3, hasChip: boolean) {
 }
 
 export const rowTitle = "truncate text-[14px]";
-export const rowSubline = "truncate text-[11.5px] text-muted";
+/** The notes under a title: one line, then an ellipsis. The full text is in
+ *  the drawer. This is a clamp and not `truncate` because notes hold links,
+ *  whose `break-all` can start a new line after each one even under nowrap.
+ *  `break-all` here fills the line to its edge, as `truncate` would. */
+export const rowSubline = "line-clamp-1 break-all text-[11.5px] text-muted";
