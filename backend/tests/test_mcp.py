@@ -117,6 +117,16 @@ def test_handshake_and_tool_list(http, alice):
     assert not any("user" in p for t in tools.values() for p in t["inputSchema"]["properties"])
 
 
+def test_effort_is_explained_to_the_model(http, alice):
+    """In the parameters too, because clients may drop the instructions."""
+    key = new_key(alice)
+    tools = {t["name"]: t for t in rpc(http, key, "tools/list").json()["result"]["tools"]}
+    for name in ("create_task", "update_task"):
+        effort = tools[name]["inputSchema"]["properties"]["effort"]
+        assert mcp_server.EFFORT_SCALE in effort["description"]
+    assert mcp_server.EFFORT_SCALE in mcp_server.mcp.instructions
+
+
 def test_another_users_tasks_are_invisible(http, alice, bob):
     theirs = alice.post("/api/tasks", json={"title": "alice secret", "today": True}).json()
     key = new_key(bob)

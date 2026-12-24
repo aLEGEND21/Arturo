@@ -8,6 +8,11 @@ from typing import Annotated, Literal, Optional
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 Effort = Literal["short", "medium", "long"]
+# What effort and state mean, as told to the models behind the MCP server and the
+# Discord bot. Shared so the two can't drift apart.
+EFFORT_SCALE = "short is under 30 minutes, medium is 30 minutes to 4 hours, long is 4 hours or more"
+EFFORT_HELP = f"How long the task takes: {EFFORT_SCALE}."
+STATE_HELP = "blocked means it can't move forward until something else happens. Use done to complete a task."
 State = Literal["not_started", "in_progress", "blocked", "done", "dropped"]
 # Where a change came from. Recorded in event payloads and, except for "mcp"
 # (see create_task), on tasks.source.
