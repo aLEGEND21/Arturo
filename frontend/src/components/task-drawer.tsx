@@ -19,6 +19,7 @@ import {
   revalidateAll,
   streakLabel,
 } from "@/lib/api";
+import { useScrollLock } from "@/lib/scroll-lock";
 import { buttonClass, inputClass, kickerClass } from "@/lib/ui";
 import { cn } from "@/lib/utils";
 import { Blueprint, Button, CheckIcon, CloseIcon, Field, FlameIcon, Seg } from "./industry";
@@ -172,6 +173,8 @@ export function TaskDrawer({
     titleRef.current = title;
     notesRef.current = notes;
   }, [title, notes]);
+
+  useScrollLock(task !== null);
 
   // Reset form state when a different task opens (render-time adjustment,
   // per react.dev "you might not need an effect").
@@ -341,7 +344,7 @@ export function TaskDrawer({
           ) : null}
         </div>
 
-        <div className="flex flex-1 flex-col gap-4 overflow-auto px-5 py-4">
+        <div className="flex flex-1 flex-col gap-4 overflow-auto overscroll-contain px-5 py-4">
           <Field label="State">
             <Seg
               name="drawer-state"

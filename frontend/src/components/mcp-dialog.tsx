@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import { API_BASE, McpKeyInfo, api, fetcher } from "@/lib/api";
+import { useScrollLock } from "@/lib/scroll-lock";
 import { inputClass, kickerClass } from "@/lib/ui";
 import { cn } from "@/lib/utils";
 import { Blueprint, Button, CloseIcon } from "./industry";
@@ -57,6 +58,8 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useScrollLock(true);
+
   useEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
@@ -96,7 +99,7 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
       className="m-auto w-[min(480px,calc(100vw_-_32px))] max-w-none overflow-visible border-none bg-transparent p-0 text-ink backdrop:bg-scrim"
     >
       <Blueprint className="shadow-lg">
-        <div className="max-h-[calc(100dvh_-_48px)] overflow-y-auto">
+        <div className="max-h-[calc(100dvh_-_48px)] overflow-y-auto overscroll-contain">
           <div className="flex items-start gap-2.5 border-b border-divider px-5 pt-[18px] pb-3.5">
             <div className="flex-1">
               <div className={kickerClass}>MCP server</div>
